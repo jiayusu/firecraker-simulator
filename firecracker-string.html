@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>鞭炮串模拟器 🧨</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: linear-gradient(180deg, #0a0a1a 0%, #1a1a2e 30%, #16213e 70%, #0f0f23 100%);
+            min-height: 100vh;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            cursor: none;
+            user-select: none;
+        }
+
+        #gameCanvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        .ui {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            text-align: center;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .title {
+            font-size: 2.2rem;
+            font-weight: bold;
+            color: #ff4444;
+            text-shadow: 0 0 20px #ff4444, 0 0 40px #ff0000, 3px 3px 6px rgba(0,0,0,0.8);
+            margin-bottom: 10px;
+            animation: glow 1.5s ease-in-out infinite alternate;
+        }
+
+        @keyframes glow {
+            from { text-shadow: 0 0 20px #ff4444, 0 0 40px #ff0000; }
+            to { text-shadow: 0 0 30px #ffaa00, 0 0 60px #ff4444, 0 0 90px #ff0000; }
+        }
+
+        .stats {
+            display: flex;
+            gap: 25px;
+            justify-content: center;
+            font-size: 1.1rem;
+            color: #fff;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+        }
+
+        .stat-item {
+            background: rgba(0,0,0,0.3);
+            padding: 8px 18px;
+            border-radius: 20px;
+            border: 1px solid rgba(255,170,0,0.3);
+        }
+
+        .stat-item span {
+            color: #ffaa00;
+            font-weight: bold;
+            font-size: 1.3rem;
+        }
+
+        .instructions {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(255,200,100,0.9);
+            font-size: 1.1rem;
+            text-align: center;
+            pointer-events: none;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 0.7; }
+            50% { opacity: 1; }
+        }
+
+        .victory-message {
+            position: fixed;
+            top: 45%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            font-size: 3.5rem;
+            font-weight: bold;
+            color: #ffdd00;
+            text-shadow: 0 0 30px #ff6600, 0 0 60px #ff0000;
+            z-index: 100;
+            pointer-events: none;
+            transition: transform 0.6s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+            white-space: nowrap;
+        }
+
+        .victory-message.show {
+            transform: translate(-50%, -50%) scale(1);
+        }
+
+        .restart-btn {
+            position: fixed;
+            top: 60%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            padding: 15px 40px;
+            font-size: 1.4rem;
+            background: linear-gradient(45deg, #ff4444, #ffaa00);
+            border: none;
+            border-radius: 50px;
+            color: #1a0505;
+            font-weight: bold;
+            cursor: pointer;
+            z-index: 100;
+            transition: all 0.3s;
+            box-shadow: 0 10px 30px rgba(255, 100, 0, 0.5);
+        }
+
+        .restart-btn:hover {
+            transform: translate(-50%, -50%) scale(1.1);
+            box-shadow: 0 15px 40px rgba(255, 100, 0, 0.7);
+        }
+
+        .restart-btn.show {
+            transform: translate(-50%, -50%) scale(1);
+            pointer-events: auto;
+        }
+
+        .chinese-pattern {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            opacity: 0.05;
+            background-image: 
+                repeating-linear-gradient(45deg, transparent, transparent 35px, rgba(255,170,0,0.1) 35px, rgba(255,170,0,0.1) 70px),
+                repeating-linear-gradient(-45deg, transparent, transparent 35px, rgba(255,170,0,0.1) 35px, rgba(255,170,0,0.1) 70px);
+        }
+    </style>
+</head>
+<body>
+    <div class="chinese-pattern"></div>
+    
+    <div class="ui">
+        <div class="title">🧨 鞭炮串模拟器 🧨</div>
+        <div class="stats">
+            <div class="stat-item">剩余: <span id="remaining">0</span> 响</div>
+            <div class="stat-item">已炸: <span id="exploded">0</span> 响</div>
+            <div class="stat-item">连响: <span id="chain">0</span></div>
+        </div>
+    </div>
+
+    <div class="instructions">移动鼠标/手指拿香，触碰引线点燃鞭炮串！🔥</div>
+
+    <div class="victory-message" id="victory">🎊 爆竹声中一岁除！🎊</div>
+    <button class="restart-btn" id="restartBtn" onclick="restartGame()">再放一串</button>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // 游戏状态
+        let firecrackers = [];
+        let particles = [];
+        let sparks = [];
+        let smoke = [];
+        let texts = [];
+        let incense = { x: 0, y: 0, angle: 0 };
+        let explodedCount = 0;
+        let chainCount = 0;
+        let lastExplosionTime = 0;
+        let gameWon = false;
+        let audioContext = null;
+        let stringStart = { x: 0, y: 0 };
+        let stringEnd = { x: 0, y: 0 };
+        let burnProgress = 0;
+        let isBurning = false;
+
+        // 音频初始化
+        function initAudio() {
+            if (!audioContext) {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        }
+
+        // 播放爆炸音效（带随机变调）
+        function playExplosionSound() {
+            if (!audioContext) return;
+            
+            const now = audioContext.currentTime;
+            const noiseBuffer = audioContext.createBuffer(1, audioContext.sampleRate * 0.15, audioContext.sampleRate);
+            const output = noiseBuffer.getChannelData(0);
+            
+            for (let i = 0; i < output.length; i++) {
+                output[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioContext.sampleRate * 0.05));
+            }
+            
+            const noise = audioContext.createBufferSource();
+            noise.buffer = noiseBuffer;
+            
+            const filter = audioContext.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.value = 800 + Math.random() * 400;
+            filter.Q.value = 1;
+            
+            const gainNode = audioContext.createGain();
+            
+            noise.connect(filter);
+            filter.connect(gainNode);
+            gainNode.connect(audioContext.destination);
+            
+            const volume = 0.4 + Math.random() * 0.3;
+            gainNode.gain.setValueAtTime(volume, now);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+            
+            noise.start(now);
+            noise.stop(now + 0.15);
+        }
+
+        // 播放噼里啪啦连续音效
+        function playRapidFireSound() {
+            if (!audioContext) return;
+            for (let i = 0; i < 3; i++) {
+                setTimeout(() => playExplosionSound(), i * 50);
+            }
+        }
+
+        // 胜利音效
+        function playVictorySound() {
+            if (!audioContext) return;
+            
+            const notes = [523.25, 659.25, 783.99, 1046.50, 1318.51];
+            notes.forEach((freq, i) => {
+                const osc = audioContext.createOscillator();
+                const gainNode = audioContext.createGain();
+                
+                osc.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+                
+                osc.frequency.value = freq;
+                
+                gainNode.gain.setValueAtTime(0, audioContext.currentTime + i * 0.12);
+                gainNode.gain.linearRampToValueAtTime(0.4, audioContext.currentTime + i * 0.12 + 0.03);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + i * 0.12 + 0.5);
+                
+                osc.start(audioContext.currentTime + i * 0.12);
+                osc.stop(audioContext.currentTime + i * 0.12 + 0.5);
+            });
+        }
+
+        // 单个鞭炮类
+        class Firecracker {
+            constructor(x, y, index, total) {
+                this.x = x;
+                this.y = y;
+                this.index = index;
+                this.total = total;
+                this.width = 22;
+                this.height = 70;
+                this.exploded = false;
+                this.lit = false;
+                this.hue = 350 + Math.random() * 30; // 红色系
+                this.swayOffset = Math.random() * Math.PI * 2;
+                this.swaySpeed = 0.02 + Math.random() * 0.02;
+            }
+
+            getSway() {
+                return Math.sin(Date.now() * 0.002 + this.swayOffset) * 3;
+            }
+
+            draw() {
+                if (this.exploded) return;
+
+                const sway = this.getSway();
+                
+                ctx.save();
+                ctx.translate(this.x + sway, this.y);
+                ctx.rotate(sway * 0.02);
+
+                // 鞭炮主体渐变
+                const gradient = ctx.createLinearGradient(-this.width/2, 0, this.width/2, 0);
+                gradient.addColorStop(0, `hsl(${this.hue}, 90%, 35%)`);
+                gradient.addColorStop(0.25, `hsl(${this.hue}, 90%, 55%)`);
+                gradient.addColorStop(0.5, `hsl(${this.hue}, 90%, 65%)`);
+                gradient.addColorStop(0.75, `hsl(${this.hue}, 90%, 55%)`);
+                gradient.addColorStop(1, `hsl(${this.hue}, 90%, 30%)`);
+
+                // 主体
+                ctx.fillStyle = gradient;
+                ctx.fillRect(-this.width/2, -this.height/2, this.width, this.height);
+
+                // 金色装饰条纹
+                ctx.fillStyle = '#ffcc00';
+                ctx.shadowColor = '#ffaa00';
+                ctx.shadowBlur = 5;
+                for (let i = 0; i < 3; i++) {
+                    const y = -this.height/2 + 12 + i * 22;
+                    ctx.fillRect(-this.width/2 - 1, y, this.width + 2, 5);
+                }
+                ctx.shadowBlur = 0;
+
+                // 顶部圆盖
+                ctx.fillStyle = `hsl(${this.hue}, 90%, 45%)`;
+                ctx.beginPath();
+                ctx.ellipse(0, -this.height/2, this.width/2, 6, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 底部圆盖
+                ctx.fillStyle = `hsl(${this.hue}, 90%, 30%)`;
+                ctx.beginPath();
+                ctx.ellipse(0, this.height/2, this.width/2, 6, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 引线（顶部）
+                ctx.strokeStyle = '#8B4513';
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.moveTo(0, -this.height/2);
+                ctx.quadraticCurveTo(5, -this.height/2 - 8, 0, -this.height/2 - 15);
+                ctx.stroke();
+
+                ctx.restore();
+            }
+
+            checkIncenseHit(incenseX, incenseY) {
+                if (this.exploded || this.lit) return false;
+                
+                const sway = this.getSway();
+                const fuseX = this.x + sway;
+                const fuseY = this.y - this.height/2 - 15;
+                
+                const dx = incenseX - fuseX;
+                const dy = incenseY - fuseY;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+                
+                if (dist < 25) {
+                    this.lit = true;
+                    return true;
+                }
+                return false;
+            }
+
+            explode() {
+                if (this.exploded) return;
+                this.exploded = true;
+                
+                const sway = this.getSway();
+                createExplosion(this.x + sway, this.y, this.hue);
+                playExplosionSound();
+                
+                // 产生烟雾
+                for (let i = 0; i < 5; i++) {
+                    smoke.push(new Smoke(this.x + sway, this.y));
+                }
+                
+                explodedCount++;
+                
+                // 连响检测
+                const now = Date.now();
+                if (now - lastExplosionTime < 500) {
+                    chainCount++;
+                } else {
+                    chainCount = 1;
+                }
+                lastExplosionTime = now;
+                
+                if (chainCount > 2) {
+                    texts.push(new FloatingText(this.x, this.y - 80, `${chainCount}连响!`, '#ff6600', 24));
+                }
+                
+                updateStats();
+                checkVictory();
+            }
+        }
+
+        // 烟雾类
+        class Smoke {
+            constructor(x, y) {
+                this.x = x + (Math.random() - 0.5) * 20;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 1;
+                this.vy = -Math.random() * 1.5 - 0.5;
+                this.size = 10 + Math.random() * 15;
+                this.life = 1;
+                this.decay = 0.008 + Math.random() * 0.008;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.size += 0.3;
+                this.life -= this.decay;
+                this.vx *= 0.99;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.life * 0.4;
+                const gradient = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.size);
+                gradient.addColorStop(0, 'rgba(200,200,200,0.8)');
+                gradient.addColorStop(0.5, 'rgba(150,150,150,0.4)');
+                gradient.addColorStop(1, 'rgba(100,100,100,0)');
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // 粒子类
+        class Particle {
+            constructor(x, y, vx, vy, color, size, life) {
+                this.x = x;
+                this.y = y;
+                this.vx = vx;
+                this.vy = vy;
+                this.color = color;
+                this.size = size;
+                this.life = life;
+                this.decay = 0.015 + Math.random() * 0.02;
+                this.gravity = 0.15;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.vy += this.gravity;
+                this.vx *= 0.97;
+                this.vy *= 0.97;
+                this.life -= this.decay;
+                this.size *= 0.985;
+            }
+
+            draw() {
+                if (this.life <= 0) return;
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, this.life);
+                ctx.fillStyle = this.color;
+                ctx.shadowColor = this.color;
+                ctx.shadowBlur = 8;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // 火花类
+        class Spark {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                const angle = Math.random() * Math.PI * 2;
+                const speed = Math.random() * 4 + 2;
+                this.vx = Math.cos(angle) * speed;
+                this.vy = Math.sin(angle) * speed;
+                this.life = 1;
+                this.size = 2 + Math.random() * 2;
+                this.color = Math.random() > 0.5 ? '#ff6600' : '#ffcc00';
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.vy += 0.2;
+                this.life -= 0.04;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, this.life);
+                ctx.fillStyle = this.color;
+                ctx.shadowColor = this.color;
+                ctx.shadowBlur = 6;
+                ctx.fillRect(this.x - this.size/2, this.y - this.size/2, this.size, this.size);
+                ctx.restore();
+            }
+        }
+
+        // 浮动文字
+        class FloatingText {
+            constructor(x, y, text, color, size) {
+                this.x = x;
+                this.y = y;
+                this.text = text;
+                this.color = color;
+                this.size = size;
+                this.life = 1;
+                this.vy = -1.5;
+            }
+
+            update() {
+                this.y += this.vy;
+                this.life -= 0.025;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, this.life);
+                ctx.fillStyle = this.color;
+                ctx.font = `bold ${this.size}px Arial`;
+                ctx.textAlign = 'center';
+                ctx.shadowColor = this.color;
+                ctx.shadowBlur = 10;
+                ctx.fillText(this.text, this.x, this.y);
+                ctx.restore();
+            }
+        }
+
+        // 香的火星拖尾
+        class IncenseTrail {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.life = 1;
+                this.size = 3 + Math.random() * 2;
+            }
+
+            update() {
+                this.life -= 0.08;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.life * 0.6;
+                const gradient = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.size);
+                gradient.addColorStop(0, '#ffaa00');
+                gradient.addColorStop(0.5, '#ff6600');
+                gradient.addColorStop(1, 'rgba(255,100,0,0)');
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // 创建爆炸效果
+        function createExplosion(x, y, hue) {
+            // 红色纸屑
+            for (let i = 0; i < 50; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = Math.random() * 6 + 2;
+                const vx = Math.cos(angle) * speed;
+                const vy = Math.sin(angle) * speed;
+                const color = `hsl(${hue + Math.random() * 40 - 20}, 100%, ${50 + Math.random() * 30}%)`;
+                particles.push(new Particle(x, y, vx, vy, color, Math.random() * 3 + 1, 1));
+            }
+
+            // 金色闪光
+            for (let i = 0; i < 20; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = Math.random() * 8 + 4;
+                const vx = Math.cos(angle) * speed;
+                const vy = Math.sin(angle) * speed;
+                particles.push(new Particle(x, y, vx, vy, '#ffcc00', Math.random() * 2 + 1, 0.8));
+            }
+
+            // 白色核心
+            for (let i = 0; i < 10; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = Math.random() * 10 + 5;
+                const vx = Math.cos(angle) * speed;
+                const vy = Math.sin(angle) * speed;
+                particles.push(new Particle(x, y, vx, vy, '#ffffff', Math.random() * 3 + 2, 0.6));
+            }
+
+            // 火花
+            for (let i = 0; i < 15; i++) {
+                sparks.push(new Spark(x, y));
+            }
+        }
+
+        // 绘制香
+        let incenseTrails = [];
+        function drawIncense() {
+            // 更新拖尾
+            incenseTrails.push(new IncenseTrail(incense.x, incense.y));
+            incenseTrails = incenseTrails.filter(t => t.life > 0);
+
+            // 绘制拖尾
+            incenseTrails.forEach(t => {
+                t.update();
+                t.draw();
+            });
+
+            ctx.save();
+            
+            // 香的主体
+            ctx.translate(incense.x, incense.y);
+            ctx.rotate(incense.angle);
+
+            // 香棒
+            const gradient = ctx.createLinearGradient(-3, -60, 3, 0);
+            gradient.addColorStop(0, '#8B4513');
+            gradient.addColorStop(0.5, '#A0522D');
+            gradient.addColorStop(1, '#654321');
+            
+            ctx.fillStyle = gradient;
+            ctx.fillRect(-3, -60, 6, 60);
+
+            // 香的顶部火星
+            ctx.fillStyle = '#ff6600';
+            ctx.shadowColor = '#ff4400';
+            ctx.shadowBlur = 20;
+            ctx.beginPath();
+            ctx.arc(0, -62, 5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 火星闪烁
+            ctx.fillStyle = '#ffcc00';
+            ctx.shadowBlur = 15;
+            ctx.beginPath();
+            ctx.arc(0, -62, 3, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 偶尔产生火花
+            if (Math.random() < 0.3) {
+                const worldX = incense.x + Math.sin(incense.angle) * 62;
+                const worldY = incense.y - Math.cos(incense.angle) * 62;
+                sparks.push(new Spark(worldX, worldY));
+            }
+
+            ctx.restore();
+        }
+
+        // 绘制鞭炮串
+        function drawString() {
+            if (firecrackers.length === 0) return;
+
+            // 挂绳
+            ctx.strokeStyle = '#8B0000';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(stringStart.x, stringStart.y);
+            
+            // 绳子的自然下垂曲线
+            for (let i = 0; i <= firecrackers.length; i++) {
+                const t = i / firecrackers.length;
+                const x = stringStart.x + (stringEnd.x - stringStart.x) * t;
+                const y = stringStart.y + Math.sin(t * Math.PI) * 20;
+                ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+
+            // 绘制连接线和鞭炮
+            firecrackers.forEach((fc, i) => {
+                if (fc.exploded) return;
+
+                const t = i / (firecrackers.length - 1);
+                const stringX = stringStart.x + (stringEnd.x - stringStart.x) * t;
+                const stringY = stringStart.y + Math.sin(t * Math.PI) * 20;
+                const sway = fc.getSway();
+
+                // 连接线
+                ctx.strokeStyle = '#8B4513';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(stringX, stringY);
+                ctx.quadraticCurveTo(
+                    stringX + sway * 0.5, 
+                    stringY + 15, 
+                    fc.x + sway, 
+                    fc.y - fc.height/2 - 15
+                );
+                ctx.stroke();
+
+                fc.draw();
+            });
+        }
+
+        // 更新统计
+        function updateStats() {
+            const remaining = firecrackers.filter(f => !f.exploded).length;
+            document.getElementById('remaining').textContent = remaining;
+            document.getElementById('exploded').textContent = explodedCount;
+            document.getElementById('chain').textContent = chainCount;
+        }
+
+        // 检查胜利
+        function checkVictory() {
+            const remaining = firecrackers.filter(f => !f.exploded).length;
+            if (remaining === 0 && !gameWon) {
+                gameWon = true;
+                setTimeout(() => {
+                    playVictorySound();
+                    document.getElementById('victory').classList.add('show');
+                    document.getElementById('restartBtn').classList.add('show');
+                    
+                    // 最终庆祝烟花
+                    for (let i = 0; i < 10; i++) {
+                        setTimeout(() => {
+                            const x = Math.random() * canvas.width;
+                            const y = Math.random() * canvas.height * 0.6;
+                            createExplosion(x, y, Math.random() * 360);
+                            playExplosionSound();
+                        }, i * 200);
+                    }
+                }, 800);
+            }
+        }
+
+        // 初始化游戏
+        function initGame() {
+            firecrackers = [];
+            particles = [];
+            sparks = [];
+            smoke = [];
+            texts = [];
+            incenseTrails = [];
+            explodedCount = 0;
+            chainCount = 0;
+            gameWon = false;
+            isBurning = false;
+            
+            document.getElementById('victory').classList.remove('show');
+            document.getElementById('restartBtn').classList.remove('show');
+
+            // 挂绳位置（稍微弯曲）
+            stringStart = { x: canvas.width * 0.15, y: canvas.height * 0.25 };
+            stringEnd = { x: canvas.width * 0.85, y: canvas.height * 0.25 };
+
+            // 创建一串鞭炮
+            const count = 20;
+            for (let i = 0; i < count; i++) {
+                const t = i / (count - 1);
+                const x = stringStart.x + (stringEnd.x - stringStart.x) * t;
+                const y = canvas.height * 0.35 + Math.sin(t * Math.PI) * 30 + (i % 2) * 10;
+                firecrackers.push(new Firecracker(x, y, i, count));
+            }
+
+            updateStats();
+        }
+
+        // 重新开始
+        function restartGame() {
+            initGame();
+        }
+
+        // 鼠标/触摸移动
+        function updateIncense(x, y) {
+            // 平滑跟随
+            const dx = x - incense.x;
+            const dy = y - incense.y;
+            incense.x += dx * 0.2;
+            incense.y += dy * 0.2;
+            
+            // 计算角度（香指向鼠标移动方向）
+            incense.angle = Math.atan2(dy, dx) + Math.PI / 2;
+            
+            // 限制角度范围
+            incense.angle = Math.max(-0.5, Math.min(0.5, incense.angle));
+
+            // 检测点燃
+            if (!gameWon) {
+                const tipX = incense.x + Math.sin(incense.angle) * 62;
+                const tipY = incense.y - Math.cos(incense.angle) * 62;
+                
+                for (let fc of firecrackers) {
+                    if (fc.checkIncenseHit(tipX, tipY)) {
+                        isBurning = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        canvas.addEventListener('mousemove', (e) => {
+            initAudio();
+            updateIncense(e.clientX, e.clientY);
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            initAudio();
+            const touch = e.touches[0];
+            updateIncense(touch.clientX, touch.clientY);
+        });
+
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            initAudio();
+            const touch = e.touches[0];
+            incense.x = touch.clientX;
+            incense.y = touch.clientY;
+        });
+
+        // 初始化香的位置
+        incense.x = canvas.width / 2;
+        incense.y = canvas.height * 0.7;
+
+        // 游戏循环
+        function gameLoop() {
+            // 拖尾清空
+            ctx.fillStyle = 'rgba(10, 10, 26, 0.3)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 更新和绘制烟雾
+            smoke = smoke.filter(s => s.life > 0);
+            smoke.forEach(s => {
+                s.update();
+                s.draw();
+            });
+
+            // 绘制鞭炮串
+            drawString();
+
+            // 更新和绘制粒子
+            particles = particles.filter(p => p.life > 0);
+            particles.forEach(p => {
+                p.update();
+                p.draw();
+            });
+
+            // 更新和绘制火花
+            sparks = sparks.filter(s => s.life > 0);
+            sparks.forEach(s => {
+                s.update();
+                s.draw();
+            });
+
+            // 更新和绘制文字
+            texts = texts.filter(t => t.life > 0);
+            texts.forEach(t => {
+                t.update();
+                t.draw();
+            });
+
+            // 绘制香
+            drawIncense();
+
+            // 自动连环爆炸（如果被点燃的邻居）
+            if (isBurning && !gameWon) {
+                for (let i = 0; i < firecrackers.length; i++) {
+                    const fc = firecrackers[i];
+                    if (fc.lit && !fc.exploded) {
+                        // 随机延迟后爆炸
+                        if (Math.random() < 0.03) {
+                            fc.explode();
+                            
+                            // 引燃邻居
+                            const neighbors = [i-1, i+1].filter(j => j >= 0 && j < firecrackers.length);
+                            neighbors.forEach(j => {
+                                if (!firecrackers[j].lit && !firecrackers[j].exploded && Math.random() < 0.4) {
+                                    firecrackers[j].lit = true;
+                                }
+                            });
+                        }
+                    }
+                }
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 启动
+        initGame();
+        gameLoop();
+    </script>
+</body>
+</html>
